@@ -8,7 +8,7 @@ await db.exec(`create schema auth;
   create role anon nologin; create role authenticated nologin;`);
 const R = (f) => fs.readFileSync(new URL('../site/supabase/' + f, import.meta.url), 'utf8');
 await db.exec(R('schema.sql'));
-for (const f of ['hader-noor-bind.sql','hader-min-version.sql','hader-audit-4104.sql','hader-admin-access.sql','hader-name-return.sql','hader-name-subs.sql','hader-open-access.sql','hader-noor-name.sql','hader-noor-home.sql','hader-name-add-now.sql','hader-services.sql','hader-services.sql','hader-name-keep-service.sql','hader-name-keep-service.sql']) { try { await db.exec(R(f)); } catch (e) { console.log('FAIL load', f, e.message); process.exit(1); } }
+for (const f of ['hader-noor-bind.sql','hader-min-version.sql','hader-audit-4104.sql','hader-admin-access.sql','hader-name-return.sql','hader-name-subs.sql','hader-open-access.sql','hader-noor-name.sql','hader-noor-home.sql','hader-name-add-now.sql','hader-services.sql','hader-services.sql','hader-name-keep-service.sql','hader-name-keep-service.sql','hader-open-all-services.sql','hader-open-all-services.sql']) { try { await db.exec(R(f)); } catch (e) { console.log('FAIL load', f, e.message); process.exit(1); } }
 let pass=0, fail=0; const ok=(c,n,x)=>{ if(c){pass++;console.log('  ✓',n);} else {fail++;console.log('  ✗',n,JSON.stringify(x));} };
 const q = async (s, p) => (await db.query(s, p)).rows;
 const one = async (s, p) => (await q(s, p))[0];
@@ -142,6 +142,24 @@ await asAdmin(false);
 ok(ch6.ok && Object.values(await svc6()).every((v) => v === 'prep'), '«الخدمات» beside the name still sets every subject at once', await svc6());
 await asAdmin(true); await db.query(`select public.admin_name_sub_renew($1)`, [a6.id]); await asAdmin(false);
 ok(Object.values(await svc6()).every((v) => v === 'prep'), '«جدّد» keeps the services', await svc6());
+
+// ---------- الفتح المؤقت يعطي الجميع كل الخدمات، والقيود تعود عند إغلاقه (طلب المالك 2026-11-28) ----------
+const setOpen = (v) => db.exec(`update public.settings set value='${v}' where key='open_access'`);
+const a7 = await add('خالد سالم حمد الهنائي', 'hw');
+const s7 = await start('خالد سالم حمد الهنائي');
+await noor(s7.token, H('7'), 'خالد سالم حمد الهنائي');
+const U7 = await userOf(s7.token);
+const me7 = async () => (await one(`select public.ext_me($1) as r`, [s7.token])).r.subs.find((x) => x.package_id === 'p1');
+const rows7 = async () => (await q(`select distinct service from public.subscriptions where user_id=$1`, [U7])).map((r) => r.service).join('|');
+ok((await me7()).service === 'hw' && (await sess(s7.token)).error === 'hw_only', 'closed: a «واجبات فقط» subscription reads homework only and gets no prep');
+await setOpen('on');
+const m7 = await me7(), se7 = await sess(s7.token);
+ok(m7.service === 'all' && !m7.trial, 'open: the tool reads every service for a restricted subscription', m7);
+ok(se7.ok && se7.lesson, 'open: prep content is served to a «واجبات فقط» subscription', se7);
+ok((await one(`select public.sub_service($1,'p1',1::smallint) as r`, [U7])).r === 'all', 'open: sub_service is «all»');
+ok(await rows7() === 'hw' && (await one(`select service from public.name_subs where id=$1`, [a7.id])).service === 'hw', 'open: nothing stored is changed', await rows7());
+await setOpen('off');
+ok((await me7()).service === 'hw' && (await sess(s7.token, 'p1', 'L2')).error === 'hw_only', 'closed again: the stored services come back by themselves');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
